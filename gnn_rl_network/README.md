@@ -24,11 +24,25 @@ pip install -r requirements.txt
 - Run `gnn_pretrain.py` to generate congestion-labelled graphs and pretrain the GNN encoder. The resulting weights are stored in `gnn_rl_network/artifacts/gnn_pretrained.pt` and are automatically loaded by `train.py`/`evaluate.py` when present.
 - Select the encoder with `--gnn-model gcn`, `--gnn-model gat`, or `--gnn-model graphsage`. GCN remains the default.
 
+V1 training now samples source/destination pairs, traffic demand, and background
+flows by default. Episodes have an internal step limit, and evaluation applies
+the same three-flow suite to every method on identically seeded networks.
+Supervised GNN pretraining predicts future congestion from current utilization,
+rather than reproducing utilization already present in the input.
+
 Examples:
 ```bash
 python gnn_pretrain.py --gnn-model gat --output gnn_gat_pretrained.pt
 python train.py --gnn-model gat --gnn-weights artifacts/gnn_gat_pretrained.pt
 python evaluate.py --gnn-model graphsage
+python train.py --seed 0 --background-flows 3 --max-steps 32
+python evaluate.py --seed 0
+```
+
+Run the regression tests from the repository root:
+
+```bash
+python -m unittest discover -s gnn_rl_network/tests -v
 ```
 
 ## Files

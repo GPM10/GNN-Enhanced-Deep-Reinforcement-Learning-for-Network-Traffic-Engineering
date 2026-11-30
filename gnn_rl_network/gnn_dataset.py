@@ -29,25 +29,37 @@ def generate_congestion_samples(
     seed: Optional[int] = None,
 ) -> List[Data]:
     """
-    Run the classical simulator multiple times and capture node-level congestion labels.
+    Predict future congestion from the current network state.
+
+    Input features are captured after an initial traffic batch. Targets are
+    measured only after a second batch is added, so current utilization is no
+    longer copied directly into the label.
     Returns a list of PyG Data objects with `x`, `edge_index`, and node targets `y`.
     """
     rng = random.Random(seed)
     samples: List[Data] = []
 
     for _ in range(num_samples):
-        env = NetworkEnvironment()
-        traffic_gen = TrafficGenerator(env)
+        sample_seed = rng.randrange(2**32)
+        env = NetworkEnvironment(seed=sample_seed)
+        traffic_gen = TrafficGenerator(env, seed=sample_seed)
+        baseline = BaselineRouting(env, seed=sample_seed)
+
+        initial_flow_count = max(1, flows_per_sample // 2)
+        if random_flows:
+            traffic_gen.generate_random_flows(num_flows=initial_flow_count)
+        else:
+            traffic_gen.set_fixed_flows()
+        baseline.simulate_traffic(traffic_gen.get_flows())
+
+        data, node_to_idx = networkx_to_pyg_data(env.G, return_mapping=True)
+
         if random_flows:
             traffic_gen.generate_random_flows(num_flows=flows_per_sample)
         else:
             traffic_gen.set_fixed_flows()
-        flows = traffic_gen.get_flows()
+        baseline.simulate_traffic(traffic_gen.get_flows(), reset_loads=False)
 
-        baseline = BaselineRouting(env)
-        baseline.simulate_traffic(flows)
-
-        data, node_to_idx = networkx_to_pyg_data(env.G, return_mapping=True)
         labels = torch.zeros(len(node_to_idx), dtype=torch.float)
         for node, idx in node_to_idx.items():
             labels[idx] = _node_utilization(env, node)
@@ -55,4 +67,3 @@ def generate_congestion_samples(
         samples.append(data)
 
     return samples
-

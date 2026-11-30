@@ -3,10 +3,12 @@ import random
 import numpy as np
 
 class NetworkEnvironment:
-    def __init__(self, grid_size=4):
+    def __init__(self, grid_size=4, seed=None):
         """
         Initialize a grid network with capacities and loads.
         """
+        self.grid_size = grid_size
+        self.rng = random.Random(seed)
         self.G = nx.grid_2d_graph(grid_size, grid_size)
         self._initialize_links()
 
@@ -15,7 +17,7 @@ class NetworkEnvironment:
         Set random capacities and initial loads for each link.
         """
         for u, v in self.G.edges():
-            self.G[u][v]['capacity'] = random.randint(10, 20)
+            self.G[u][v]['capacity'] = self.rng.randint(10, 20)
             self.G[u][v]['load'] = 0
 
     def get_graph(self):

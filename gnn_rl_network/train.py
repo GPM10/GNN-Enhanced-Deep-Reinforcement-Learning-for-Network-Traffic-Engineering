@@ -47,19 +47,23 @@ def parse_args():
     parser.add_argument("--target", type=int, nargs=2, default=(3, 3), help="Target node coordinates.")
     parser.add_argument("--gnn-model", choices=SUPPORTED_GNN_MODELS, default="gcn", help="GNN encoder architecture.")
     parser.add_argument("--gnn-weights", type=str, default=str(GNN_WEIGHTS), help="Path to pretrained GNN encoder weights.")
+    parser.add_argument("--fixed-endpoints", action="store_true", help="Train only on --source and --target.")
+    parser.add_argument("--background-flows", type=int, default=3, help="Background flows sampled per episode.")
+    parser.add_argument("--max-steps", type=int, default=32, help="Maximum routing decisions per episode.")
+    parser.add_argument("--seed", type=int, default=0, help="Random seed.")
     return parser.parse_args()
 
 
 def main():
     args = parse_args()
     # Create network
-    env = NetworkEnvironment()
-    traffic_gen = TrafficGenerator(env)
+    env = NetworkEnvironment(seed=args.seed)
+    traffic_gen = TrafficGenerator(env, seed=args.seed)
     traffic_gen.set_fixed_flows()
     flows = traffic_gen.get_flows()
 
     # Baseline
-    baseline = BaselineRouting(env)
+    baseline = BaselineRouting(env, seed=args.seed)
     baseline_results = baseline.simulate_traffic(flows)
     print("Baseline Results:", baseline_results)
 
@@ -67,8 +71,17 @@ def main():
     source = tuple(args.source)
     target = tuple(args.target)
     gnn_embedder = build_gnn_embedder(weights_path=Path(args.gnn_weights), model_type=args.gnn_model)
-    rl_env = NetworkRoutingEnv(env, source, target, gnn_embedder=gnn_embedder)
-    model = train_rl_agent(rl_env, total_timesteps=args.timesteps)
+    rl_env = NetworkRoutingEnv(
+        env,
+        source,
+        target,
+        gnn_embedder=gnn_embedder,
+        max_steps=args.max_steps,
+        randomize_endpoints=not args.fixed_endpoints,
+        randomize_demand=not args.fixed_endpoints,
+        background_flows=args.background_flows,
+    )
+    model = train_rl_agent(rl_env, total_timesteps=args.timesteps, seed=args.seed)
 
     # Save PPO policy
     if args.save_model:
@@ -78,13 +91,14 @@ def main():
         print(f"Saved PPO policy to {save_path}")
 
     # Test RL
-    obs, _ = rl_env.reset()
-    done = False
+    obs, _ = rl_env.reset(seed=args.seed)
+    finished = False
     step_count = 0
     max_steps = 200
-    while not done and step_count < max_steps:
+    while not finished and step_count < max_steps:
         action, _ = model.predict(obs, deterministic=True)
-        obs, reward, done, _, _ = rl_env.step(action)
+        obs, reward, terminated, truncated, _ = rl_env.step(action)
+        finished = terminated or truncated
         step_count += 1
     print("RL Path:", rl_env.path)
 

@@ -2,8 +2,9 @@ import random
 from network_env import NetworkEnvironment
 
 class TrafficGenerator:
-    def __init__(self, env: NetworkEnvironment):
+    def __init__(self, env: NetworkEnvironment, seed=None, rng=None):
         self.env = env
+        self.rng = rng or random.Random(seed)
         self.flows = []
 
     def generate_random_flows(self, num_flows=5):
@@ -13,11 +14,11 @@ class TrafficGenerator:
         nodes = list(self.env.G.nodes())
         self.flows = []
         for _ in range(num_flows):
-            source = random.choice(nodes)
-            target = random.choice(nodes)
+            source = self.rng.choice(nodes)
+            target = self.rng.choice(nodes)
             while target == source:
-                target = random.choice(nodes)
-            amount = random.randint(1, 5)
+                target = self.rng.choice(nodes)
+            amount = self.rng.randint(1, 5)
             self.flows.append((source, target, amount))
 
     def set_fixed_flows(self):

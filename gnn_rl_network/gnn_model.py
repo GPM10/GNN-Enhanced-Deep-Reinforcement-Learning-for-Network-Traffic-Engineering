@@ -105,7 +105,8 @@ def networkx_to_pyg_data(G, node_features=None, return_mapping=False):
     else:
         feature_lookup = node_features
 
-    x = torch.tensor([feature_lookup[node] for node in nodes], dtype=torch.float)
+    feature_matrix = np.stack([feature_lookup[node] for node in nodes])
+    x = torch.from_numpy(feature_matrix).float()
 
     directed_edges = []
     edge_attrs = []

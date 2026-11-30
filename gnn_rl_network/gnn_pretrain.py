@@ -66,7 +66,7 @@ def train_gnn(args):
 
 
 def build_arg_parser():
-    parser = argparse.ArgumentParser(description="Supervised pretraining for the GNN congestion encoder.")
+    parser = argparse.ArgumentParser(description="Supervised pretraining for future-congestion prediction.")
     parser.add_argument("--samples", type=int, default=400, help="Number of simulated graphs to generate.")
     parser.add_argument("--flows", type=int, default=6, help="Number of flows per sample when randomizing.")
     parser.add_argument("--fixed-flows", action="store_true", help="Use the fixed flow set instead of random ones.")
