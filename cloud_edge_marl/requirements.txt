@@ -1,0 +1,2 @@
+-r ../gnn_rl_network/requirements.txt
+sb3-contrib==2.7.1

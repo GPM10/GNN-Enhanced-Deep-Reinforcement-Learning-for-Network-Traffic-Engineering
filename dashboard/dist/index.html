@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Interactive cloud-edge orchestration simulation and policy comparison dashboard.">
+  <title>Cloud-Edge Orchestration Lab</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">GNN-enhanced reinforcement learning</p>
+      <h1>Cloud-Edge Orchestration Lab</h1>
+    </div>
+    <div class="dataset-meta" id="dataset-meta" aria-live="polite"></div>
+  </header>
+
+  <nav class="tabs" aria-label="Dashboard sections">
+    <button class="tab active" data-view="replay" aria-selected="true">Live replay</button>
+    <button class="tab" data-view="compare" aria-selected="false">Compare methods</button>
+  </nav>
+
+  <main>
+    <section id="replay-view" class="view active">
+      <div class="toolbar">
+        <label>Method
+          <select id="method-select"></select>
+        </label>
+        <div class="transport" aria-label="Playback controls">
+          <button id="previous-frame" aria-label="Previous request">◀</button>
+          <button id="play-pause" class="primary">Play</button>
+          <button id="next-frame" aria-label="Next request">▶</button>
+        </div>
+        <label>Speed
+          <select id="speed-select">
+            <option value="1200">0.5×</option>
+            <option value="650" selected>1×</option>
+            <option value="300">2×</option>
+            <option value="120">5×</option>
+          </select>
+        </label>
+        <label class="timeline-label">Request <span id="frame-label">0 / 0</span>
+          <input id="frame-slider" type="range" min="0" max="0" value="0">
+        </label>
+      </div>
+
+      <div class="metric-grid" aria-live="polite">
+        <article class="metric"><span>Accepted</span><strong id="metric-accepted">0</strong></article>
+        <article class="metric"><span>Average latency</span><strong id="metric-latency">0.00</strong></article>
+        <article class="metric"><span>CPU utilisation</span><strong id="metric-cpu">0%</strong></article>
+        <article class="metric"><span>Link utilisation</span><strong id="metric-link">0%</strong></article>
+      </div>
+
+      <div class="replay-layout">
+        <section class="panel topology-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Time <span id="simulation-time">0</span></p>
+              <h2>Network state</h2>
+            </div>
+            <div class="legend" aria-label="Utilisation legend">
+              <span><i class="dot low"></i>Low</span>
+              <span><i class="dot medium"></i>Medium</span>
+              <span><i class="dot high"></i>High</span>
+            </div>
+          </div>
+          <svg id="topology" viewBox="0 0 720 520" role="img" aria-label="Interactive cloud-edge network topology"></svg>
+        </section>
+
+        <aside class="panel inspector" aria-live="polite">
+          <div>
+            <p class="eyebrow">Current decision</p>
+            <h2 id="decision-title">Ready</h2>
+          </div>
+          <dl id="request-details" class="details"></dl>
+          <hr>
+          <div>
+            <p class="eyebrow">Selected node</p>
+            <h3 id="selected-node-name">Select a node</h3>
+          </div>
+          <dl id="node-details" class="details"></dl>
+          <hr>
+          <p class="active-services"><strong id="active-count">0</strong> active services</p>
+        </aside>
+      </div>
+    </section>
+
+    <section id="compare-view" class="view" hidden>
+      <div id="method-summaries" class="summary-grid"></div>
+      <div class="comparison-grid">
+        <section class="panel">
+          <div class="panel-heading"><h2>Outcome comparison</h2></div>
+          <div id="outcome-chart" class="bar-chart" role="img" aria-label="Acceptance, reward, and latency comparison"></div>
+        </section>
+        <section class="panel">
+          <div class="panel-heading"><h2>Placement distribution</h2></div>
+          <div id="placement-chart" class="placement-chart" role="img" aria-label="Service placements per host and method"></div>
+        </section>
+        <section class="panel full-width">
+          <div class="panel-heading"><h2>Resource and SLA profile</h2></div>
+          <div class="table-wrap">
+            <table id="comparison-table">
+              <thead><tr><th>Method</th><th>Acceptance</th><th>Mean latency</th><th>p95 latency</th><th>SLA margin</th><th>CPU</th><th>Links</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

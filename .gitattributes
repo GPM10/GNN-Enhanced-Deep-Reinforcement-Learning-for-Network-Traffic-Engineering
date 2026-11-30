@@ -1,0 +1,10 @@
+# Keep source and documentation consistent across Windows, macOS, and Linux.
+*.py text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+
+# Model and image artifacts are binary.
+*.pt binary
+*.pth binary
+*.zip binary
+*.png binary
