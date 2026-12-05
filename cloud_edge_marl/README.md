@@ -9,7 +9,7 @@ Install the V2 dependencies:
 .venv\Scripts\python.exe -m pip install -r cloud_edge_marl\requirements.txt
 ```
 
-## Current milestone
+## Implemented research stack
 
 - Heterogeneous far-edge, edge, and cloud compute nodes
 - CPU, RAM, and link-bandwidth reservations
@@ -19,7 +19,14 @@ Install the V2 dependencies:
 - Random and resource-aware greedy baselines
 - Gymnasium-compatible centralized environment
 - Mask-aware centralized PPO
+- Four decentralized far-edge agents with hop-limited observations
+- Independent PPO (IPPO) with separate policies per agent
+- GCN, GAT, and GraphSAGE-assisted IPPO policies
+- Shared-actor MAPPO with a centralized critic and decentralized execution
+- Seeded node failures, recovery, service migration, and dropped-service metrics
 - Placement distribution, p50/p95 latency, SLA margin, and resource-utilization metrics
+- Multi-seed evaluation with standard deviation, 95% confidence intervals, and
+  reward win rate against the greedy baseline
 
 Run the baseline comparison from the repository root:
 
@@ -40,13 +47,49 @@ Train and evaluate centralized PPO:
 .venv\Scripts\python.exe -m cloud_edge_marl.evaluate --requests 100 --seed 0
 ```
 
-The PPO policy uses action masks, so it cannot select hosts that violate current
+The PPO policies use action masks, so they cannot select hosts that violate current
 CPU, RAM, bandwidth, availability, or latency constraints. The next milestone
-adds node failures and recovery, followed by local multi-agent observations and
-independent PPO.
+is full-scale training and multi-seed comparison.
 
 Accepted placements receive `2 - latency/max_latency`; rejection, waiting, and
 invalid actions use proportionally scaled penalties. Models trained with the
 earlier reward definition should be retrained from scratch. Observations include
 episode progress and current-request wait state so the finite-horizon value
 function remains Markovian.
+
+## Train the multi-agent policies
+
+Each IPPO command trains four independent policies, one for each far-edge source.
+Use the same failure probability for training and the main resilience experiment.
+
+```powershell
+.venv\Scripts\python.exe -m cloud_edge_marl.train_ppo --timesteps 100000 --failure-probability 0.1
+.venv\Scripts\python.exe -m cloud_edge_marl.train_ippo --model-type mlp --timesteps 25000 --failure-probability 0.1
+.venv\Scripts\python.exe -m cloud_edge_marl.train_ippo --model-type gcn --timesteps 25000 --failure-probability 0.1
+.venv\Scripts\python.exe -m cloud_edge_marl.train_ippo --model-type gat --timesteps 25000 --failure-probability 0.1
+.venv\Scripts\python.exe -m cloud_edge_marl.train_ippo --model-type graphsage --timesteps 25000 --failure-probability 0.1
+```
+
+Train MAPPO with a shared decentralized actor and centralized value function:
+
+```powershell
+.venv\Scripts\python.exe -m cloud_edge_marl.train_mappo --timesteps 100000 --failure-probability 0.1
+```
+
+## Evaluate resilience and statistical stability
+
+Evaluate every available saved model on one identical request stream:
+
+```powershell
+.venv\Scripts\python.exe -m cloud_edge_marl.evaluate --requests 100 --seed 0 --failure-probability 0.1
+```
+
+Run ten seeds under both failure-free and intermittent conditions:
+
+```powershell
+.venv\Scripts\python.exe -m cloud_edge_marl.run_experiments --seeds 0 1 2 3 4 5 6 7 8 9 --failure-probabilities 0 0.1
+```
+
+The multi-agent actor receives only information propagated within two topology
+hops. The MAPPO critic may observe the centralized state during training, but it
+is not used for action selection during evaluation.

@@ -76,6 +76,9 @@ class CloudEdgeEnv(gym.Env):
         seed: Optional[int] = None,
         requests: Optional[Iterable[ServiceRequest]] = None,
         max_waits: int = 2,
+        failure_probability: float = 0.0,
+        recovery_probability: float = 0.25,
+        enable_migration: bool = True,
     ):
         super().__init__()
         self.initial_seed = seed
@@ -83,6 +86,9 @@ class CloudEdgeEnv(gym.Env):
         self.num_requests = num_requests
         self.fixed_requests = clone_requests(requests) if requests is not None else None
         self.max_waits = max_waits
+        self.failure_probability = float(failure_probability)
+        self.recovery_probability = float(recovery_probability)
+        self.enable_migration = enable_migration
         self.graph = build_default_topology()
         self.nodes = tuple(self.graph.nodes())
         self.compute_nodes = tuple(
@@ -152,6 +158,12 @@ class CloudEdgeEnv(gym.Env):
             "peak_cpu_utilization": 0.0,
             "peak_ram_utilization": 0.0,
             "peak_link_utilization": 0.0,
+            "node_failures": 0,
+            "node_recoveries": 0,
+            "service_disruptions": 0,
+            "successful_migrations": 0,
+            "dropped_services": 0,
+            "migration_latency": 0.0,
         }
 
         options = options or {}
@@ -209,18 +221,9 @@ class CloudEdgeEnv(gym.Env):
             self.metrics["rejected"] += 1
             return -1.5, {"decision": "invalid", "host": host, "reason": reason}
 
-        node = self.graph.nodes[host]
-        node["cpu_used"] += request.cpu_required
-        node["ram_used"] += request.ram_required
-        for source, target in zip(path, path[1:]):
-            self.graph[source][target]["load"] += request.bandwidth_required
         self.active_placements.append(
-            ActivePlacement(
-                request=request,
-                host=host,
-                path=tuple(path),
-                finish_time=self.time + request.duration,
-                latency=latency,
+            self._reserve_placement(
+                request, host, path, self.time + request.duration, latency
             )
         )
         self.metrics["accepted"] += 1
@@ -245,9 +248,15 @@ class CloudEdgeEnv(gym.Env):
         if host_data["ram_capacity"] - host_data["ram_used"] < request.ram_required:
             return False, "insufficient_ram", [], 0.0
 
+        online_nodes = [
+            node for node in self.nodes if self.graph.nodes[node]["online"]
+        ]
+        if request.source not in online_nodes:
+            return False, "source_offline", [], 0.0
+        online_graph = self.graph.subgraph(online_nodes)
         try:
             path = nx.shortest_path(
-                self.graph,
+                online_graph,
                 request.source,
                 host,
                 weight=lambda u, v, data: data["base_latency"]
@@ -292,13 +301,108 @@ class CloudEdgeEnv(gym.Env):
         self.time += 1
         expired = [item for item in self.active_placements if item.finish_time <= self.time]
         for placement in expired:
-            node = self.graph.nodes[placement.host]
-            node["cpu_used"] -= placement.request.cpu_required
-            node["ram_used"] -= placement.request.ram_required
-            for source, target in zip(placement.path, placement.path[1:]):
-                edge = self.graph[source][target]
-                edge["load"] -= placement.request.bandwidth_required
+            self._release_placement(placement)
+        self._update_node_availability()
+
+    def _reserve_placement(self, request, host, path, finish_time, latency):
+        node = self.graph.nodes[host]
+        node["cpu_used"] += request.cpu_required
+        node["ram_used"] += request.ram_required
+        for source, target in zip(path, path[1:]):
+            self.graph[source][target]["load"] += request.bandwidth_required
+        return ActivePlacement(
+            request=request,
+            host=host,
+            path=tuple(path),
+            finish_time=finish_time,
+            latency=latency,
+        )
+
+    def _release_placement(self, placement):
+        node = self.graph.nodes[placement.host]
+        node["cpu_used"] = max(0, node["cpu_used"] - placement.request.cpu_required)
+        node["ram_used"] = max(0, node["ram_used"] - placement.request.ram_required)
+        for source, target in zip(placement.path, placement.path[1:]):
+            edge = self.graph[source][target]
+            edge["load"] = max(0, edge["load"] - placement.request.bandwidth_required)
+        if placement in self.active_placements:
             self.active_placements.remove(placement)
+
+    def _update_node_availability(self):
+        if self.failure_probability <= 0.0 and self.recovery_probability <= 0.0:
+            return
+        failed_now = []
+        for node in self.compute_nodes:
+            data = self.graph.nodes[node]
+            if not data["online"]:
+                if self.np_random.random() < self.recovery_probability:
+                    self.recover_node(node)
+            elif (
+                data["node_type"] != "cloud"
+                and self.np_random.random() < self.failure_probability
+            ):
+                failed_now.append(node)
+        for node in failed_now:
+            self.graph.nodes[node]["online"] = False
+            self.metrics["node_failures"] += 1
+        for node in failed_now:
+            self._recover_services_from(node)
+
+    def fail_node(self, node):
+        """Fail a node immediately and recover or drop its hosted services."""
+        if node not in self.graph:
+            raise ValueError(f"Unknown node: {node}")
+        if not self.graph.nodes[node]["online"]:
+            return False
+        self.graph.nodes[node]["online"] = False
+        self.metrics["node_failures"] += 1
+        self._recover_services_from(node)
+        return True
+
+    def recover_node(self, node):
+        """Bring a failed node back online."""
+        if node not in self.graph:
+            raise ValueError(f"Unknown node: {node}")
+        if self.graph.nodes[node]["online"]:
+            return False
+        self.graph.nodes[node]["online"] = True
+        self.metrics["node_recoveries"] += 1
+        return True
+
+    def _recover_services_from(self, failed_host):
+        disrupted = [
+            placement
+            for placement in list(self.active_placements)
+            if placement.host == failed_host
+        ]
+        for placement in disrupted:
+            self.metrics["service_disruptions"] += 1
+            self._release_placement(placement)
+            if not self.enable_migration:
+                self.metrics["dropped_services"] += 1
+                continue
+            candidates = []
+            for host in self.compute_nodes:
+                feasible, _, path, latency = self.check_feasibility(
+                    placement.request, host
+                )
+                if feasible:
+                    candidates.append((latency, host, path))
+            if not candidates:
+                self.metrics["dropped_services"] += 1
+                continue
+            latency, host, path = min(candidates)
+            remaining_duration = max(1, placement.finish_time - self.time)
+            migrated = self._reserve_placement(
+                placement.request,
+                host,
+                path,
+                self.time + remaining_duration,
+                latency,
+            )
+            self.active_placements.append(migrated)
+            self.metrics["successful_migrations"] += 1
+            self.metrics["migration_latency"] += latency + 1.0
 
     def _record_utilization(self):
         total_cpu = sum(self.graph.nodes[node]["cpu_capacity"] for node in self.compute_nodes)
@@ -391,5 +495,22 @@ class CloudEdgeEnv(gym.Env):
             "peak_cpu_utilization": self.metrics.get("peak_cpu_utilization", 0.0),
             "peak_ram_utilization": self.metrics.get("peak_ram_utilization", 0.0),
             "peak_link_utilization": self.metrics.get("peak_link_utilization", 0.0),
+            "node_failures": self.metrics.get("node_failures", 0),
+            "node_recoveries": self.metrics.get("node_recoveries", 0),
+            "service_disruptions": self.metrics.get("service_disruptions", 0),
+            "successful_migrations": self.metrics.get("successful_migrations", 0),
+            "dropped_services": self.metrics.get("dropped_services", 0),
+            "migration_success_rate": (
+                self.metrics.get("successful_migrations", 0)
+                / self.metrics.get("service_disruptions", 1)
+                if self.metrics.get("service_disruptions", 0)
+                else 0.0
+            ),
+            "average_migration_latency": (
+                self.metrics.get("migration_latency", 0.0)
+                / self.metrics.get("successful_migrations", 1)
+                if self.metrics.get("successful_migrations", 0)
+                else 0.0
+            ),
             "action_mask": self.feasible_actions(),
         }

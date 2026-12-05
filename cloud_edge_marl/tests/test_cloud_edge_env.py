@@ -1,5 +1,6 @@
 import unittest
 
+import torch
 from stable_baselines3.common.env_checker import check_env
 
 from cloud_edge_marl.baseline_allocation import GreedyAllocator, RandomAllocator
@@ -7,6 +8,9 @@ from cloud_edge_marl.cloud_edge_env import CloudEdgeEnv
 from cloud_edge_marl.evaluate import run_allocator, run_ppo
 from cloud_edge_marl.service_generator import ServiceGenerator, ServiceRequest
 from cloud_edge_marl.trace import record_allocator_episode
+from cloud_edge_marl.graph_encoder import CloudEdgeGraphEncoder
+from cloud_edge_marl.multi_agent_env import LocalAgentEnv
+from cloud_edge_marl.train_mappo import ActorCritic
 from cloud_edge_marl.train_ppo import train_centralized_ppo
 
 
@@ -147,6 +151,46 @@ class CloudEdgeEnvironmentTests(unittest.TestCase):
         self.assertEqual(len(trace["frames"][-1]["nodes"]), 7)
         summary = trace["summary"]
         self.assertEqual(summary["accepted"] + summary["rejected"], 3)
+
+    def test_failed_host_migrates_active_service_and_recovers(self):
+        request = ServiceRequest(0, "far_edge_0", 2, 2, 1, 20.0, 5, "ar")
+        env = CloudEdgeEnv(requests=[request], seed=2)
+        env.reset(seed=2)
+        env.step(env.compute_nodes.index("edge_0"))
+        self.assertEqual(env.active_placements[0].host, "edge_0")
+        self.assertTrue(env.fail_node("edge_0"))
+        self.assertEqual(env.metrics["service_disruptions"], 1)
+        self.assertEqual(env.metrics["successful_migrations"], 1)
+        self.assertNotEqual(env.active_placements[0].host, "edge_0")
+        self.assertTrue(env.recover_node("edge_0"))
+        self.assertTrue(env.graph.nodes["edge_0"]["online"])
+
+    def test_local_agent_observation_is_hop_limited(self):
+        env = LocalAgentEnv(
+            "far_edge_0", num_requests=3, seed=7, representation="graph", observation_hops=1
+        )
+        observation, _ = env.reset(seed=7)
+        nodes = env.observation_builder.nodes
+        self.assertEqual(observation["nodes"][nodes.index("edge_0"), -1], 1.0)
+        self.assertEqual(observation["nodes"][nodes.index("cloud_0"), -1], 0.0)
+        self.assertTrue(all(item.source == "far_edge_0" for item in env.env.requests))
+
+    def test_graph_encoders_and_mappo_actor_respect_interfaces(self):
+        env = LocalAgentEnv("far_edge_0", num_requests=2, seed=4, representation="graph")
+        observation, _ = env.reset(seed=4)
+        batched = {
+            key: torch.as_tensor(value).unsqueeze(0) for key, value in observation.items()
+        }
+        for encoder_type in ("gcn", "gat", "graphsage"):
+            encoder = CloudEdgeGraphEncoder(
+                env.observation_space, encoder_type=encoder_type, hidden_channels=8
+            )
+            self.assertEqual(encoder(batched).shape, (1, encoder.features_dim))
+        actor_critic = ActorCritic(10, 12, 4, hidden_dim=8)
+        distribution = actor_critic.distribution(
+            torch.zeros((1, 10)), torch.tensor([[True, False, True, False]])
+        )
+        self.assertLess(distribution.logits[0, 1].item(), -1e8)
 
 
 if __name__ == "__main__":

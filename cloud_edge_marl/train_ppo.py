@@ -16,9 +16,14 @@ def train_centralized_ppo(
     seed=0,
     n_steps=512,
     batch_size=64,
+    failure_probability=0.0,
     verbose=1,
 ):
-    env = CloudEdgeEnv(num_requests=num_requests, seed=seed)
+    env = CloudEdgeEnv(
+        num_requests=num_requests,
+        seed=seed,
+        failure_probability=failure_probability,
+    )
     model = MaskablePPO(
         "MlpPolicy",
         env,
@@ -42,6 +47,7 @@ def parse_args():
     parser.add_argument("--seed", type=int, default=0, help="Random seed.")
     parser.add_argument("--n-steps", type=int, default=512, help="PPO rollout length.")
     parser.add_argument("--batch-size", type=int, default=64, help="PPO minibatch size.")
+    parser.add_argument("--failure-probability", type=float, default=0.0)
     parser.add_argument("--output", type=Path, default=DEFAULT_MODEL_PATH, help="Model output path.")
     return parser.parse_args()
 
@@ -54,6 +60,7 @@ def main():
         seed=args.seed,
         n_steps=args.n_steps,
         batch_size=args.batch_size,
+        failure_probability=args.failure_probability,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     model.save(args.output)
