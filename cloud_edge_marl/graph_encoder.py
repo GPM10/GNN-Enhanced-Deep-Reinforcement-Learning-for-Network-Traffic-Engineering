@@ -12,7 +12,10 @@ SUPPORTED_ENCODERS = ("gcn", "gat", "graphsage")
 
 
 class CloudEdgeGraphEncoder(BaseFeaturesExtractor):
-    def __init__(self, observation_space, encoder_type="gcn", hidden_channels=32):
+    def __init__(
+        self, observation_space, encoder_type="gcn", hidden_channels=32,
+        topology_factory=build_default_topology,
+    ):
         request_dim = observation_space["request"].shape[0]
         context_dim = observation_space["context"].shape[0]
         super().__init__(
@@ -35,7 +38,7 @@ class CloudEdgeGraphEncoder(BaseFeaturesExtractor):
             self.conv1 = SAGEConv(input_channels, hidden_channels)
             self.conv2 = SAGEConv(hidden_channels, hidden_channels)
 
-        topology = build_default_topology()
+        topology = topology_factory()
         node_index = {node: index for index, node in enumerate(topology.nodes())}
         directed_edges = []
         for source, target in topology.edges():
@@ -53,17 +56,17 @@ class CloudEdgeGraphEncoder(BaseFeaturesExtractor):
         )
 
     def forward(self, observations):
-        node_batches = observations["nodes"]
-        encoded = []
-        for nodes, context, request in zip(
-            node_batches, observations["context"], observations["request"]
-        ):
-            embeddings = torch.relu(self.conv1(nodes, self.edge_index))
-            embeddings = torch.relu(self.conv2(embeddings, self.edge_index))
-            agent_weights = context[: len(self.agent_node_indices)]
-            agent_nodes = embeddings[list(self.agent_node_indices)]
-            agent_embedding = (agent_nodes * agent_weights.unsqueeze(-1)).sum(dim=0)
-            visibility = nodes[:, -1].unsqueeze(-1)
-            pooled = (embeddings * visibility).sum(dim=0) / visibility.sum().clamp(min=1.0)
-            encoded.append(torch.cat((agent_embedding, pooled, request, context)))
-        return torch.stack(encoded)
+        nodes = observations["nodes"]
+        context = observations["context"]
+        batch_size, node_count, feature_count = nodes.shape
+        offsets = torch.arange(batch_size, device=nodes.device) * node_count
+        edges = self.edge_index.unsqueeze(0) + offsets[:, None, None]
+        edges = edges.transpose(0, 1).reshape(2, -1)
+        embeddings = torch.relu(self.conv1(nodes.reshape(-1, feature_count), edges))
+        embeddings = torch.relu(self.conv2(embeddings, edges))
+        embeddings = embeddings.reshape(batch_size, node_count, -1)
+        agent_weights = context[:, :len(self.agent_node_indices)].unsqueeze(-1)
+        agent_embedding = (embeddings[:, list(self.agent_node_indices)] * agent_weights).sum(dim=1)
+        visibility = nodes[:, :, -1:]
+        pooled = (embeddings * visibility).sum(dim=1) / visibility.sum(dim=1).clamp(min=1.0)
+        return torch.cat((agent_embedding, pooled, observations["request"], context), dim=1)

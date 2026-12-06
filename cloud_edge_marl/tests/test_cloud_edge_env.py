@@ -1,3 +1,4 @@
+from functools import partial
 import unittest
 
 import torch
@@ -12,6 +13,7 @@ from cloud_edge_marl.graph_encoder import CloudEdgeGraphEncoder
 from cloud_edge_marl.multi_agent_env import LocalAgentEnv
 from cloud_edge_marl.train_mappo import ActorCritic
 from cloud_edge_marl.train_ppo import train_centralized_ppo
+from cloud_edge_marl.research_benchmark import build_regional_topology, inspect_information
 
 
 class CloudEdgeEnvironmentTests(unittest.TestCase):
@@ -191,6 +193,43 @@ class CloudEdgeEnvironmentTests(unittest.TestCase):
             torch.zeros((1, 10)), torch.tensor([[True, False, True, False]])
         )
         self.assertLess(distribution.logits[0, 1].item(), -1e8)
+
+    def test_graph_encoder_batch_keeps_scaled_topologies_separate(self):
+        topology = partial(build_regional_topology, 2)
+        env = LocalAgentEnv(
+            "region_1_far_edge_0", num_requests=8, seed=4,
+            representation="graph", topology_factory=topology,
+        )
+        first, _ = env.reset(seed=4)
+        first_requests = env.env.requests
+        second, _ = env.reset()
+        self.assertEqual(len(env.env.nodes), 13)
+        self.assertNotEqual(first_requests, env.env.requests)
+        repeated, _ = env.reset(seed=4)
+        self.assertEqual(first_requests, env.env.requests)
+        for key in first:
+            torch.testing.assert_close(torch.as_tensor(first[key]), torch.as_tensor(repeated[key]))
+        for encoder_type in ("gcn", "gat", "graphsage"):
+            encoder = CloudEdgeGraphEncoder(
+                env.observation_space, encoder_type=encoder_type, hidden_channels=8,
+                topology_factory=topology,
+            )
+            batch = {
+                key: torch.stack((torch.as_tensor(first[key]), torch.as_tensor(second[key])))
+                for key in first
+            }
+            individually = torch.cat([
+                encoder({key: value[index:index + 1] for key, value in batch.items()})
+                for index in range(2)
+            ])
+            torch.testing.assert_close(encoder(batch), individually)
+
+    def test_global_mask_and_boundary_link_are_visible_to_actor(self):
+        audit = inspect_information(partial(build_regional_topology, 2))
+        self.assertTrue(audit["observation_identical"])
+        self.assertTrue(audit["hidden_host_mask_before"])
+        self.assertFalse(audit["hidden_host_mask_after"])
+        self.assertTrue(audit["boundary_load_changes_observation"])
 
 
 if __name__ == "__main__":

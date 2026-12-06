@@ -3,7 +3,7 @@ from pathlib import Path
 
 from sb3_contrib import MaskablePPO
 
-from .cloud_edge_env import CloudEdgeEnv
+from .cloud_edge_env import CloudEdgeEnv, build_default_topology
 
 
 ARTIFACT_DIR = Path(__file__).resolve().parent / "artifacts"
@@ -18,11 +18,14 @@ def train_centralized_ppo(
     batch_size=64,
     failure_probability=0.0,
     verbose=1,
+    topology_factory=build_default_topology,
+    device="auto",
 ):
     env = CloudEdgeEnv(
         num_requests=num_requests,
         seed=seed,
         failure_probability=failure_probability,
+        topology_factory=topology_factory,
     )
     model = MaskablePPO(
         "MlpPolicy",
@@ -35,8 +38,10 @@ def train_centralized_ppo(
         ent_coef=0.01,
         verbose=verbose,
         seed=seed,
+        device=device,
     )
-    model.learn(total_timesteps=total_timesteps)
+    if total_timesteps:
+        model.learn(total_timesteps=total_timesteps)
     return model
 
 

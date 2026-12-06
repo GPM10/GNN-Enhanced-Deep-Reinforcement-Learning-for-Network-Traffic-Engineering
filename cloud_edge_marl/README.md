@@ -47,9 +47,10 @@ Train and evaluate centralized PPO:
 .venv\Scripts\python.exe -m cloud_edge_marl.evaluate --requests 100 --seed 0
 ```
 
-The PPO policies use action masks, so they cannot select hosts that violate current
-CPU, RAM, bandwidth, availability, or latency constraints. The next milestone
-is full-scale training and multi-seed comparison.
+The PPO policies use action masks to filter hosts that violate current CPU, RAM,
+bandwidth, availability, or latency constraints. See the [research benchmark](research/README.md)
+for multi-seed results, convergence and scalability figures, the mask audit,
+communication estimates, and the system model.
 
 Accepted placements receive `2 - latency/max_latency`; rejection, waiting, and
 invalid actions use proportionally scaled penalties. Models trained with the
@@ -90,6 +91,7 @@ Run ten seeds under both failure-free and intermittent conditions:
 .venv\Scripts\python.exe -m cloud_edge_marl.run_experiments --seeds 0 1 2 3 4 5 6 7 8 9 --failure-probabilities 0 0.1
 ```
 
-The multi-agent actor receives only information propagated within two topology
-hops. The MAPPO critic may observe the centralized state during training, but it
-is not used for action selection during evaluation.
+The multi-agent actor receives dynamic node rows within two topology hops,
+boundary-link aggregates, and a globally computed feasibility mask. The MAPPO
+critic receives centralized observations during training. Evaluation uses the
+actor with the oracle mask.

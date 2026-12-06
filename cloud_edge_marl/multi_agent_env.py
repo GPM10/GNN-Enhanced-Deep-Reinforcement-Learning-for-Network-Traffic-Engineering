@@ -12,7 +12,7 @@ from gymnasium import spaces
 import networkx as nx
 import numpy as np
 
-from .cloud_edge_env import CloudEdgeEnv, NODE_TYPES, SERVICE_TYPES
+from .cloud_edge_env import CloudEdgeEnv, NODE_TYPES, SERVICE_TYPES, build_default_topology
 from .service_generator import ServiceGenerator
 
 
@@ -131,9 +131,11 @@ class LocalAgentEnv(gym.Env):
         observation_hops: int = 2,
         failure_probability: float = 0.0,
         recovery_probability: float = 0.25,
+        topology_factory=build_default_topology,
     ):
         super().__init__()
-        template = CloudEdgeEnv(num_requests=0)
+        self.topology_factory = topology_factory
+        template = CloudEdgeEnv(num_requests=0, topology_factory=topology_factory)
         if agent_id not in template.source_nodes:
             raise ValueError(f"Unknown agent '{agent_id}'. Choose from {template.source_nodes}.")
         self.agent_id = agent_id
@@ -152,19 +154,21 @@ class LocalAgentEnv(gym.Env):
         self.env = None
 
     def reset(self, seed=None, options=None):
-        effective_seed = self.initial_seed if seed is None else seed
+        effective_seed = self.initial_seed if seed is None and self.env is None else seed
         super().reset(seed=effective_seed)
         request_seed = int(self.np_random.integers(0, 2**32 - 1))
+        failure_seed = int(self.np_random.integers(0, 2**32 - 1))
         requests = ServiceGenerator((self.agent_id,), seed=request_seed).generate(
             self.num_requests
         )
         self.env = CloudEdgeEnv(
             requests=requests,
-            seed=effective_seed,
+            seed=failure_seed,
             failure_probability=self.failure_probability,
             recovery_probability=self.recovery_probability,
+            topology_factory=self.topology_factory,
         )
-        _, info = self.env.reset(seed=effective_seed)
+        _, info = self.env.reset(seed=failure_seed)
         return self._observation(), info
 
     def step(self, action):

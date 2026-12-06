@@ -79,6 +79,7 @@ class CloudEdgeEnv(gym.Env):
         failure_probability: float = 0.0,
         recovery_probability: float = 0.25,
         enable_migration: bool = True,
+        topology_factory=build_default_topology,
     ):
         super().__init__()
         self.initial_seed = seed
@@ -89,7 +90,8 @@ class CloudEdgeEnv(gym.Env):
         self.failure_probability = float(failure_probability)
         self.recovery_probability = float(recovery_probability)
         self.enable_migration = enable_migration
-        self.graph = build_default_topology()
+        self.topology_factory = topology_factory
+        self.graph = self.topology_factory()
         self.nodes = tuple(self.graph.nodes())
         self.compute_nodes = tuple(
             node for node in self.nodes if self.graph.nodes[node]["cpu_capacity"] > 0
@@ -137,7 +139,7 @@ class CloudEdgeEnv(gym.Env):
         effective_seed = self.initial_seed if seed is None and not self._has_reset else seed
         super().reset(seed=effective_seed)
         self._has_reset = True
-        self.graph = build_default_topology()
+        self.graph = self.topology_factory()
         self.time = 0
         self.request_index = 0
         self.waits_for_current_request = 0

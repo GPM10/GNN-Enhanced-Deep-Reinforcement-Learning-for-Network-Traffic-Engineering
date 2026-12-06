@@ -98,6 +98,7 @@ class MAPPO:
         rollout_steps=256,
         update_epochs=4,
         batch_size=64,
+        after_update=None,
     ):
         observation, _ = env.reset(seed=self.config["seed"])
         completed_steps = 0
@@ -147,6 +148,8 @@ class MAPPO:
                 advantages[index] = last_gae
             returns = advantages + np.asarray(values, dtype=np.float32)
             self._update(rollout, advantages, returns, update_epochs, batch_size)
+            if after_update is not None:
+                after_update(self, completed_steps)
         return self
 
     def _update(self, rollout, advantages, returns, update_epochs, batch_size):
